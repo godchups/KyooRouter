@@ -1,0 +1,52 @@
+name: kyoorouter
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: kyoorouter
+      POSTGRES_USER: kyoorouter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run `npm run init:env` first}
+    volumes:
+      - kyoo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kyoorouter -d kyoorouter"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_DRIVER: postgres
+      DATABASE_URL: postgres://kyoorouter:${POSTGRES_PASSWORD}@postgres:5432/kyoorouter
+      MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY:?Run `npm run init:env` first}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?Run `npm run init:env` first}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-120000}
+      ALLOW_PRIVATE_UPSTREAMS: ${ALLOW_PRIVATE_UPSTREAMS:-false}
+      ALLOW_INSECURE_UPSTREAM_HTTP: ${ALLOW_INSECURE_UPSTREAM_HTTP:-false}
+      ALLOWED_UPSTREAM_HOSTS: ${ALLOWED_UPSTREAM_HOSTS:-}
+      DASHBOARD_ENABLED: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  kyoo_pgdata:
