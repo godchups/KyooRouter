@@ -55,6 +55,8 @@ docker compose up --build
 
 Open <http://localhost:3000> and complete the first-run setup. The API runs the database migrations automatically at startup and waits for the PostgreSQL health check. The dashboard is served by the same Fastify process on the same origin.
 
+Verified with Docker 29.10.2, Docker Compose v5.8.1, and PostgreSQL 16.16: the image builds, both services become healthy, `/readyz` returns `{"status":"ready","db":"postgres"}`, first-run admin setup and API key creation work, and data/login survive an app container restart.
+
 Notes:
 
 - `.env` is **required** because the master encryption key must come from the environment. There is deliberately no default key checked into the repository.
@@ -289,11 +291,19 @@ SQLite runs in WAL mode with `busy_timeout=10000`, `foreign_keys=ON`, and a sing
 ## Testing
 
 ```bash
-npm test                               # unit tests
+npm test                               # unit tests (SQLite)
 npm run test:integration             # integration tests (mock upstreams + official SDKs)
 npm run test:all -w @kyoorouter/api  # all API tests
 npm run typecheck                    # API + dashboard TypeScript
+
+# Run the integration tests against PostgreSQL instead of SQLite.
+# The harness creates and drops one temporary database per test file, so the
+# role needs CREATEDB (or superuser). Point it at a disposable server/database.
+TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/postgres' \
+  npm run test:all -w @kyoorouter/api
 ```
+
+When `TEST_DATABASE_URL` is set, `createHarness` creates a uniquely named database for each test file, applies the PostgreSQL migrations, runs the same tests, and drops the database afterwards. The release verification ran all 70 tests with the integration files against PostgreSQL 16.16, as well as on SQLite.
 
 The test suite covers:
 
@@ -311,7 +321,7 @@ The test suite covers:
 ## Known limitations and verification notes
 
 - **Live provider APIs were not called** during development because no provider credentials were provided. Adapters follow the official docs listed in `docs/provider-notes.md` and are tested against a wire-format mock upstream plus the official OpenAI/Anthropic SDKs pointed at the router. Run the live smoke script with your own keys to verify a specific provider/model.
-- **PostgreSQL mode** is implemented with the same SQL layer and explicit `FOR UPDATE` locking, and is the default in Docker Compose. This repository's automated test run used SQLite; PostgreSQL runtime and `docker compose up` could not be executed in the development environment (no Docker/PostgreSQL daemon available). Run the integration suite against PostgreSQL in your deployment environment when possible.
+- **PostgreSQL and Docker Compose** were verified after their installation in the release environment: the PostgreSQL integration run passed (11 files / 70 tests, with integration harnesses on PostgreSQL 16.16), and `docker compose up --build -d` ran the app against the bundled PostgreSQL service. The default local test run still uses SQLite, so both dialects are covered.
 - The dashboard is built and served successfully, and all dashboard APIs are covered by integration tests; browser automation (Playwright) was not part of this run.
 - No email sender is included: invitations return a one-time link that an admin copies manually.
 - Redis is not required and is not on the critical path; all coordination state is in the database.

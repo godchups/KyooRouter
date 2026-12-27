@@ -48,6 +48,6 @@ describe('dashboard static serving', () => {
     expect(health.body).toEqual({ status: 'ok' });
     const ready = await h.api('GET', '/readyz');
     expect(ready.status).toBe(200);
-    expect(ready.body).toEqual({ status: 'ready', db: 'sqlite' });
+    expect(ready.body).toEqual({ status: 'ready', db: h.db.dialect });
   });
 });

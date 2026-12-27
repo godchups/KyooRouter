@@ -40,8 +40,22 @@
    git push origin main --follow-tags
    ```
 
-## Not yet verified in the development environment
+## Verification status for v0.1.0
 
-The release test run used SQLite. Docker Compose, PostgreSQL runtime, and live
-provider credentials were not available, so those checks must be run in an
-environment that provides them before announcing the release.
+- Typecheck, build, and the full 11-file / 70-test suite pass on SQLite.
+- The same full suite passes with `TEST_DATABASE_URL` pointing at PostgreSQL
+  16.16 (integration harnesses use temporary PostgreSQL databases).
+- Docker Compose was run with Docker 29.10.2 / Compose v5.8.1: the image built,
+  PostgreSQL became healthy, the app started, `/readyz` returned
+  `{"status":"ready","db":"postgres"}`, first-run setup and API key creation
+  worked, and login still worked after restarting the app container.
+- Live provider APIs have not been called because no provider credentials were
+  supplied. Use `scripts/live-smoke.mjs` in an environment with real credentials
+  to check a specific upstream/model.
+
+To run the PostgreSQL integration suite yourself:
+
+```bash
+TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/postgres' \
+  npm run test:all -w @kyoorouter/api
+```

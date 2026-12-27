@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { Config } from '../../src/config.js';
@@ -48,7 +50,28 @@ export function makeTestConfig(dir: string, overrides: Partial<Config> = {}): Co
 
 export async function createHarness(overrides: Partial<Config> = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyoorouter-test-'));
-  const config = makeTestConfig(dir, overrides);
+  let adminClient: pg.Client | undefined;
+  let createdDatabase: string | undefined;
+  let effectiveOverrides = overrides;
+
+  // When TEST_DATABASE_URL is set, every harness gets its own temporary PostgreSQL
+  // database. That lets the exact same integration suite run against PostgreSQL
+  // without touching an existing database.
+  if (process.env.TEST_DATABASE_URL) {
+    adminClient = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await adminClient.connect();
+    createdDatabase = `kyoo_test_${randomBytes(6).toString('hex')}`;
+    await adminClient.query(`CREATE DATABASE "${createdDatabase}"`);
+    const testUrl = new URL(process.env.TEST_DATABASE_URL);
+    testUrl.pathname = `/${createdDatabase}`;
+    effectiveOverrides = {
+      ...overrides,
+      dbDriver: 'postgres',
+      databaseUrl: testUrl.toString(),
+    };
+  }
+
+  const config = makeTestConfig(dir, effectiveOverrides);
   const db = await openDb(config);
   await migrateDb(db);
   const { app } = await buildApp(config, db);
@@ -99,6 +122,16 @@ export async function createHarness(overrides: Partial<Config> = {}): Promise<Ha
     close: async () => {
       await app.close();
       await db.close();
+      if (adminClient && createdDatabase) {
+        // Give closed pool sockets a moment to finish their shutdown handshake before dropping.
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        try {
+          await adminClient.query(`DROP DATABASE IF EXISTS "${createdDatabase}"`);
+        } catch {
+          await adminClient.query(`DROP DATABASE IF EXISTS "${createdDatabase}" WITH (FORCE)`);
+        }
+        await adminClient.end();
+      }
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

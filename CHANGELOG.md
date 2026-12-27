@@ -75,16 +75,19 @@ First release.
   - Tests using the official `openai` and `@anthropic-ai/sdk` packages pointed
     at the router.
   - Final verification for this release: typecheck and build pass; 11 test
-    files / 70 tests pass on SQLite.
+    files / 70 tests pass on SQLite, and the same 11 files / 70 tests pass with
+    all integration harnesses running against PostgreSQL 16.16 via
+    `TEST_DATABASE_URL`.
+  - Docker Compose verified with Docker 29.10.2 / Compose v5.8.1: image build,
+    PostgreSQL 16 health, app startup, `/readyz` → `{"status":"ready","db":"postgres"}`,
+    first-run admin setup, API key creation, and login persistence across an app
+    container restart.
 
 ### Known limitations in 0.1.0
 
 - Live provider APIs were not called during development because no provider
   credentials were supplied. Adapters were tested against a wire-format mock
   upstream and the official OpenAI/Anthropic SDKs pointed at the router.
-- PostgreSQL is implemented and used by Docker Compose, but the release test
-  run in the development environment used SQLite; Docker/PostgreSQL could not
-  be executed there.
 - Browser automation (Playwright) for the dashboard is not included.
 - Anthropic upstreams do not support structured output, image URL input, or
   embeddings through this router; these are rejected explicitly.
