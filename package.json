@@ -1,0 +1,24 @@
+{
+  "name": "kyoorouter",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Self-hosted AI Router with an OpenAI/Anthropic-compatible gateway and admin dashboard.",
+  "workspaces": [
+    "apps/api",
+    "apps/dashboard"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @kyoorouter/api",
+    "build": "npm run build -w @kyoorouter/api && npm run build -w @kyoorouter/dashboard",
+    "start": "npm run start -w @kyoorouter/api",
+    "typecheck": "npm run typecheck -w @kyoorouter/api && npm run typecheck -w @kyoorouter/dashboard",
+    "test": "npm run test -w @kyoorouter/api",
+    "test:integration": "npm run test:integration -w @kyoorouter/api",
+    "test:watch": "npm run test:watch -w @kyoorouter/api",
+    "smoke:live": "node scripts/live-smoke.mjs",
+    "init:env": "node scripts/init-env.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

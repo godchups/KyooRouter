@@ -1,0 +1,36 @@
+{
+  "name": "@kyoorouter/api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run test/unit",
+    "test:integration": "vitest run test/integration",
+    "test:all": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "argon2": "^0.45.3",
+    "dotenv": "^17.2.3",
+    "fastify": "^5.12.10",
+    "ipaddr.js": "^2.3.0",
+    "pg": "^8.16.3",
+    "undici": "^8.14.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^0.75.0",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.5",
+    "openai": "^7.82.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
