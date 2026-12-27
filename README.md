@@ -1,5 +1,7 @@
 # KyooRouter
 
+**Release: v0.1.0** · [Changelog](CHANGELOG.md) · [Release checklist](docs/release-checklist.md)
+
 Self-hosted AI gateway that puts many LLM providers behind one OpenAI/Anthropic-compatible API, with an admin dashboard for upstreams, routing, keys, quotas, logs, cache, and a playground.
 
 Built with TypeScript, Node.js, Fastify, PostgreSQL (SQLite for local mode), React + Vite + Tailwind, and Docker Compose.

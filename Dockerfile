@@ -11,6 +11,11 @@ COPY . .
 RUN npm run build -w @kyoorouter/dashboard && npm run build -w @kyoorouter/api
 
 FROM node:24-bookworm-slim AS runtime
+ARG KYOO_VERSION=0.1.0
+LABEL org.opencontainers.image.title="KyooRouter" \
+      org.opencontainers.image.description="Self-hosted AI Router gateway" \
+      org.opencontainers.image.version="${KYOO_VERSION}" \
+      org.opencontainers.image.licenses="GPL-2.0-only"
 ENV NODE_ENV=production
 WORKDIR /app
 

@@ -1,8 +1,9 @@
 {
   "name": "kyoorouter",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Self-hosted AI Router with an OpenAI/Anthropic-compatible gateway and admin dashboard.",
+  "license": "GPL-2.0-only",
   "workspaces": [
     "apps/api",
     "apps/dashboard"

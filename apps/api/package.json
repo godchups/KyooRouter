@@ -1,7 +1,8 @@
 {
   "name": "@kyoorouter/api",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
+  "license": "GPL-2.0-only",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
