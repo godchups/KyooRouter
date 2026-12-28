@@ -162,6 +162,8 @@ export interface StatsOverview {
     costMicrousd: number;
     avgLatencyMs: number | null;
     avgTtftMs: number | null;
+    p50LatencyMs: number | null;
+    p95LatencyMs: number | null;
     successRate: number;
   };
   series: Array<{
@@ -174,6 +176,14 @@ export interface StatsOverview {
     avgLatencyMs: number | null;
   }>;
   topModels: Array<{ model: string; requests: number; totalTokens: number; costMicrousd: number }>;
+}
+
+/** Nearest-rank percentile from an ascending-sorted list. */
+export function percentile(sortedAscending: number[], p: number): number | null {
+  if (!sortedAscending.length) return null;
+  const rank = Math.ceil((Math.min(100, Math.max(0, p)) / 100) * sortedAscending.length);
+  const index = Math.min(sortedAscending.length - 1, Math.max(0, rank - 1));
+  return sortedAscending[index];
 }
 
 export async function getStatsOverview(db: Db, hours = 24, userId?: string): Promise<StatsOverview> {
@@ -235,6 +245,13 @@ export async function getStatsOverview(db: Db, hours = 24, userId?: string): Pro
      ORDER BY requests DESC LIMIT 8`,
     [since, ...scopeParams],
   );
+  const latencyRows = await db.query<{ latency_ms: number }>(
+    `SELECT latency_ms FROM requests WHERE started_at >= ?${scopeSql} AND latency_ms IS NOT NULL ORDER BY latency_ms ASC`,
+    [since, ...scopeParams],
+  );
+  const latencies = latencyRows.map((row) => Number(row.latency_ms));
+  const p50 = percentile(latencies, 50);
+  const p95 = percentile(latencies, 95);
   const requestCount = Number(totals?.requests ?? 0);
   const success = Number(totals?.success ?? 0);
   return {
@@ -251,6 +268,8 @@ export async function getStatsOverview(db: Db, hours = 24, userId?: string): Pro
       costMicrousd: Number(totals?.cost_microusd ?? 0),
       avgLatencyMs: totals?.avg_latency_ms === null || totals?.avg_latency_ms === undefined ? null : Number(totals.avg_latency_ms),
       avgTtftMs: totals?.avg_ttft_ms === null || totals?.avg_ttft_ms === undefined ? null : Number(totals.avg_ttft_ms),
+      p50LatencyMs: p50,
+      p95LatencyMs: p95,
       successRate: requestCount ? success / requestCount : 0,
     },
     series: seriesRows.map((row) => ({

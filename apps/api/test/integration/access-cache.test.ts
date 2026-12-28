@@ -134,6 +134,38 @@ describe('quota, rate limits and reservations over HTTP', () => {
     expect(Number(third.headers.get('retry-after'))).toBeLessThanOrEqual(60);
   });
 
+  it('reports p50 and p95 latency in the overview statistics', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const { sha256 } = await import('../../src/crypto.js');
+    const token = 'stats-test-session-token';
+    const userId = 'stats-user';
+    const now = new Date();
+    const nowIso = now.toISOString();
+    await h.db.run(
+      'INSERT INTO users (id, email, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, 'stats@example.com', 'not-used', 'member', nowIso, nowIso],
+    );
+    await h.db.run(
+      'INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [randomUUID(), userId, sha256(token), new Date(now.getTime() + 3600_000).toISOString(), nowIso, nowIso],
+    );
+    const start = Date.now() - 60_000;
+    for (const [index, latency] of [100, 200, 300, 400].entries()) {
+      await h.db.run(
+        `INSERT INTO requests (id, started_at, user_id, ingress, requested_model, stream, status, latency_ms)
+         VALUES (?, ?, ?, 'openai_chat', 'quota-alias', 0, 'success', ?)`,
+        [`req-percentile-${index}`, new Date(start + index * 1000).toISOString(), userId, latency],
+      );
+    }
+    const res = await h.api('GET', '/api/stats/overview?hours=1', undefined, `kyoo_session=${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.totals.requests).toBe(4);
+    expect(res.body.totals.p50LatencyMs).toBe(200);
+    expect(res.body.totals.p95LatencyMs).toBe(400);
+    await h.db.run('DELETE FROM requests WHERE user_id = ?', [userId]);
+    await h.db.run('DELETE FROM users WHERE id = ?', [userId]);
+  });
+
   it('enforces cost quota, records cost from model prices, and refuses unknown prices when a cost quota is set', async () => {
     const tooSmall = await createClientKey(h, { name: 'cost-small', costQuotaUsd: 0.0001, rpmLimit: 1000 });
     const rejected = await chat(tooSmall.secret, 'cost test');

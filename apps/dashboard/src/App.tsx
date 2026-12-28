@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { api } from './api';
 import { AuthContext, type AuthContextValue, type AuthUser } from './auth';
 import { Layout } from './components/Layout';
+import { Toaster } from './components/ui/sonner';
 import { ApiKeysPage } from './pages/ApiKeys';
 import { AcceptInvitePage, LoginPage, SetupPage } from './pages/AuthPages';
 import { LogsPage } from './pages/Logs';
@@ -71,6 +72,7 @@ export default function App() {
 
   return (
     <AuthContext.Provider value={{ user, needsSetup, loading, refresh, setUser }}>
+      <Toaster />
       <BrowserRouter>
         <Routes>
           <Route path="/setup" element={<SetupPage />} />
