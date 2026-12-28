@@ -42,7 +42,7 @@
 
 ## Verification status for v0.1.0
 
-- Typecheck, build, and the full 11-file / 70-test suite pass on SQLite.
+- Typecheck, build, and the current 13-file / 80-test suite pass on SQLite (the v0.1.0 release run had 11 files / 70 tests before the security audit regression tests were added).
 - The same full suite passes with `TEST_DATABASE_URL` pointing at PostgreSQL
   16.16 (integration harnesses use temporary PostgreSQL databases).
 - Docker Compose was run with Docker 29.10.2 / Compose v5.8.1: the image built,

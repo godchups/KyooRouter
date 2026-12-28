@@ -340,6 +340,33 @@ describe('protocol compatibility', () => {
     expect(lastUser).toEqual({ role: 'user', content: 'now summarize' });
   });
 
+  it('never persists or returns upstream error bodies that might echo prompt content', async () => {
+    mock.onOpenAIChat = async ({ reply }) => {
+      reply.code(400);
+      return { error: { message: 'SECRET_PROMPT_MARKER from provider', type: 'invalid_request_error', code: 'bad_request' } };
+    };
+    try {
+      const res = await h.api(
+        'POST',
+        '/v1/chat/completions',
+        { model: 'openai-text', messages: [{ role: 'user', content: 'SECRET_PROMPT_MARKER' }] },
+        undefined,
+        { authorization: `Bearer ${clientSecret}` },
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe('upstream error (400)');
+      expect(res.text).not.toContain('SECRET_PROMPT_MARKER');
+      const log = await h.api('GET', `/api/logs/${res.headers.get('x-request-id')}`, undefined, h.adminCookie);
+      expect(log.body.request.errorCode).toBe('upstream_rejected_request');
+      expect(log.body.request.errorMessage).toBe('upstream error (400)');
+      expect(JSON.stringify(log.body)).not.toContain('SECRET_PROMPT_MARKER');
+      const dbRows = await h.db.query<Record<string, unknown>>('SELECT error_message FROM requests WHERE id = ?', [res.headers.get('x-request-id')]);
+      expect(JSON.stringify(dbRows)).not.toContain('SECRET_PROMPT_MARKER');
+    } finally {
+      mock.onOpenAIChat = null;
+    }
+  });
+
   it('returns clear protocol-native errors for untranslatable features without calling upstream', async () => {
     mock.resetCalls();
     const structured = await h.api(

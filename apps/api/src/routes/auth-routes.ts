@@ -19,6 +19,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const loginFailures = new Map<string, { count: number; resetAt: number }>();
 const LOGIN_WINDOW_MS = 60_000;
 const LOGIN_MAX_FAILURES = 10;
+// Verified for unknown accounts too, so response timing does not reveal whether an email exists.
+const dummyPasswordHash = hashPassword(randomToken(16));
 
 function normalizeEmail(value: unknown): string {
   if (typeof value !== 'string') throw badRequest('email is required', 'invalid_request', 'email');
@@ -59,18 +61,23 @@ export function registerAuthRoutes(app: FastifyInstance, services: AppServices):
     const body = asRecord(request.body);
     const email = normalizeEmail(body.email);
     const password = validatePassword(body.password);
-    const existing = await services.db.get<{ count: number }>('SELECT COUNT(*) AS count FROM users');
-    if (Number(existing?.count ?? 0) > 0) {
-      throw new AppError({ status: 409, code: 'setup_already_completed', message: 'initial setup has already been completed' });
-    }
+    const passwordHash = await hashPassword(password);
     const now = new Date().toISOString();
     const id = randomUUID();
     try {
-      await services.db.run(
-        'INSERT INTO users (id, email, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [id, email, await hashPassword(password), 'admin', now, now],
-      );
-    } catch {
+      await services.db.tx(async (tx) => {
+        if (tx.dialect === 'postgres') await tx.query('SELECT pg_advisory_xact_lock(727274002)');
+        const existing = await tx.get<{ count: number }>('SELECT COUNT(*) AS count FROM users');
+        if (Number(existing?.count ?? 0) > 0) {
+          throw new AppError({ status: 409, code: 'setup_already_completed', message: 'initial setup has already been completed' });
+        }
+        await tx.run(
+          'INSERT INTO users (id, email, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [id, email, passwordHash, 'admin', now, now],
+        );
+      });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
       throw new AppError({ status: 409, code: 'setup_already_completed', message: 'initial setup has already been completed' });
     }
     const session = await createSession(services, id);
@@ -86,6 +93,11 @@ export function registerAuthRoutes(app: FastifyInstance, services: AppServices):
       throw badRequest('email and password are required', 'invalid_request');
     }
     const now = Date.now();
+    if (loginFailures.size > 5000) {
+      for (const [key, entry] of loginFailures) {
+        if (entry.resetAt <= now) loginFailures.delete(key);
+      }
+    }
     const limitKey = request.ip || 'unknown';
     const current = loginFailures.get(limitKey);
     if (current && current.resetAt > now && current.count >= LOGIN_MAX_FAILURES) {
@@ -93,7 +105,8 @@ export function registerAuthRoutes(app: FastifyInstance, services: AppServices):
     }
     const email = body.email.trim().toLowerCase();
     const user = await services.db.get<UserRow>('SELECT * FROM users WHERE email = ?', [email]);
-    const valid = user ? await verifyPassword(user.password_hash, body.password) : false;
+    const passwordHash = user?.password_hash ?? (await dummyPasswordHash);
+    const valid = await verifyPassword(passwordHash, body.password);
     if (!user || !valid) {
       const next = !current || current.resetAt <= now ? { count: 1, resetAt: now + LOGIN_WINDOW_MS } : { count: current.count + 1, resetAt: current.resetAt };
       loginFailures.set(limitKey, next);
@@ -208,7 +221,8 @@ export function registerAuthRoutes(app: FastifyInstance, services: AppServices):
     return {
       invitation: { id, email, role, expiresAt, createdAt: now.toISOString() },
       token,
-      invitePath: `/invite?token=${encodeURIComponent(token)}`,
+      // The token lives in the URL fragment so browsers never send it in an HTTP request line or referrer.
+      invitePath: `/invite#token=${encodeURIComponent(token)}`,
     };
   });
 
@@ -238,6 +252,16 @@ export function registerAuthRoutes(app: FastifyInstance, services: AppServices):
     if (role !== 'admin' && role !== 'member') throw badRequest('role must be admin or member', 'invalid_request', 'role');
     if (body.disabled !== undefined && typeof body.disabled !== 'boolean') throw badRequest('disabled must be boolean', 'invalid_request', 'disabled');
     const disabledAt = body.disabled === undefined ? target.disabled_at : body.disabled ? new Date().toISOString() : null;
+    const remainsActiveAdmin = role === 'admin' && disabledAt === null;
+    if (target.role === 'admin' && target.disabled_at === null && !remainsActiveAdmin) {
+      const otherAdmins = await services.db.get<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND disabled_at IS NULL AND id <> ?",
+        [target.id],
+      );
+      if (Number(otherAdmins?.count ?? 0) === 0) {
+        throw badRequest('at least one active administrator is required', 'last_admin_required', 'role');
+      }
+    }
     await services.db.run('UPDATE users SET role = ?, disabled_at = ?, updated_at = ? WHERE id = ?', [
       role,
       disabledAt,

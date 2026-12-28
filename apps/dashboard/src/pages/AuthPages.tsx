@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { ErrorBanner } from '../components/ui';
@@ -120,8 +120,11 @@ export function LoginPage() {
 }
 
 export function AcceptInvitePage() {
-  const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  const location = useLocation();
+  const token =
+    new URLSearchParams(location.hash.replace(/^#/, '')).get('token') ??
+    new URLSearchParams(location.search).get('token') ??
+    '';
   const { refresh, setUser } = useAuth();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');

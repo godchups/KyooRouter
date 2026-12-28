@@ -55,6 +55,9 @@ export function validateUpstreamUrlSyntax(
   if (url.hash) {
     throw new Error('upstream URL must not contain a fragment');
   }
+  if (url.search) {
+    throw new Error('upstream base URL must not contain a query string');
+  }
   const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('invalid upstream port');

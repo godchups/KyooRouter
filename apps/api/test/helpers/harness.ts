@@ -48,7 +48,10 @@ export function makeTestConfig(dir: string, overrides: Partial<Config> = {}): Co
   };
 }
 
-export async function createHarness(overrides: Partial<Config> = {}): Promise<Harness> {
+export async function createHarness(
+  overrides: Partial<Config> = {},
+  options: { skipSetup?: boolean } = {},
+): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyoorouter-test-'));
   let adminClient: pg.Client | undefined;
   let createdDatabase: string | undefined;
@@ -107,9 +110,12 @@ export async function createHarness(overrides: Partial<Config> = {}): Promise<Ha
     return { status: res.status, body: parsed, text, headers: res.headers };
   }
 
-  const setup = await api('POST', '/api/auth/setup', { email: 'admin@example.com', password: 'password123' });
-  if (setup.status !== 200) throw new Error(`setup failed: ${setup.status} ${setup.text}`);
-  const adminCookie = (setup.headers.get('set-cookie') ?? '').split(';')[0];
+  let adminCookie = '';
+  if (!options.skipSetup) {
+    const setup = await api('POST', '/api/auth/setup', { email: 'admin@example.com', password: 'password123' });
+    if (setup.status !== 200) throw new Error(`setup failed: ${setup.status} ${setup.text}`);
+    adminCookie = (setup.headers.get('set-cookie') ?? '').split(';')[0];
+  }
 
   return {
     dir,

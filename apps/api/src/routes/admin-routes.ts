@@ -1019,7 +1019,7 @@ export function registerAdminRoutes(app: FastifyInstance, services: AppServices)
     return { settings };
   });
 
-  app.post('/api/playground', async (request) => {
+  app.post('/api/playground', async (request, reply) => {
     const user = await requireUser(services, request);
     assertSameOrigin(request);
     const body = asRecord(request.body);
@@ -1034,9 +1034,10 @@ export function registerAdminRoutes(app: FastifyInstance, services: AppServices)
     const requestId = `req_${randomUUID()}`;
     const controller = new AbortController();
     const onClose = () => {
-      if (!request.raw.complete) controller.abort();
+      if (!reply.raw.writableEnded) controller.abort();
     };
     request.raw.on('aborted', onClose);
+    reply.raw.on('close', onClose);
     try {
       const output = await services.gateway.handleGeneration({
         protocol: 'openai_chat',
@@ -1051,6 +1052,7 @@ export function registerAdminRoutes(app: FastifyInstance, services: AppServices)
       return { requestId, response: output.body };
     } finally {
       request.raw.off('aborted', onClose);
+      reply.raw.off('close', onClose);
     }
   });
 }

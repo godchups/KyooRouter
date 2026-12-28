@@ -55,7 +55,6 @@ export class UpstreamHttpError extends Error {
   readonly code: string;
   readonly upstreamRequestId?: string;
   readonly providerType: ErrorType;
-  readonly bodyMessage?: string;
 
   constructor(options: {
     status: number;
@@ -64,7 +63,6 @@ export class UpstreamHttpError extends Error {
     retryAfterSeconds?: number;
     upstreamRequestId?: string;
     providerType?: ErrorType;
-    bodyMessage?: string;
   }) {
     super(options.message);
     this.name = 'UpstreamHttpError';
@@ -73,7 +71,6 @@ export class UpstreamHttpError extends Error {
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.upstreamRequestId = options.upstreamRequestId;
     this.providerType = options.providerType ?? 'server_error';
-    this.bodyMessage = options.bodyMessage;
   }
 }
 

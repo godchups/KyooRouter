@@ -315,7 +315,8 @@ describe('API key lifecycle, roles and invitations', () => {
   it('supports invitations and separates member from admin permissions', async () => {
     const invitation = await h.api('POST', '/api/invitations', { email: 'member@example.com', role: 'member' }, h.adminCookie);
     expect(invitation.status).toBe(200);
-    expect(invitation.body.invitePath).toContain('/invite?token=');
+    expect(invitation.body.invitePath).toContain('/invite#token=');
+    expect(invitation.body.invitePath).not.toContain('?');
 
     // Invitation tokens are stored hashed.
     const stored = await h.db.get<{ token_hash: string }>('SELECT token_hash FROM invitations WHERE id = ?', [invitation.body.invitation.id]);

@@ -5,6 +5,26 @@ All notable changes to KyooRouter are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Full security audit completed (see [`docs/security-audit.md`](docs/security-audit.md)).
+- First-run setup is now atomic across concurrent requests (transaction + PostgreSQL advisory lock).
+- Upstream error bodies are never persisted or returned; only `upstream error (<status>)` and a normalized error code are kept.
+- Invitation links use the URL fragment (`/invite#token=...`), keeping tokens out of HTTP request lines, access logs, and referrers; access-log URLs are query-stripped.
+- `Cache-Control: no-store` is set on `/api/*` and `/v1/*` responses.
+- Baseline browser security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, optional HSTS) are set.
+- The last active administrator cannot be demoted or disabled.
+- Login timing is equalized for unknown emails and stale in-memory failure entries are pruned.
+- Upstream error bodies are read with a 64 KB limit; custom upstream base URLs with query strings are rejected.
+- Regression tests added for cross-member IDOR, CSRF origin checks, concurrent setup, last-admin protection, upstream error-body privacy, no-store headers, and security headers.
+
+### Documentation
+
+- PostgreSQL 16 and Docker Compose verification recorded as completed.
+- Current test suite: 13 files / 80 tests, passing on SQLite and PostgreSQL.
+
 ## [0.1.0] - 2026-12-27
 
 First release.

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import { AppError, toSafeMessage } from './errors.js';
@@ -16,6 +16,20 @@ import { ActiveRegistry } from './telemetry.js';
 export interface BuiltApp {
   app: FastifyInstance;
   services: AppServices;
+}
+
+/** Strip query strings before URLs reach any access log (invite tokens and filters stay private). */
+export function safeLogUrl(raw: string | undefined): string {
+  return String(raw ?? '').split('?')[0];
+}
+
+class KyooLogController extends LogController {
+  routeNotFound(request: FastifyRequest, reply: FastifyReply): void {
+    if (this.isLogDisabled(request)) return;
+    const method = request.raw?.method ?? request.method;
+    const url = safeLogUrl(request.raw?.url ?? request.url);
+    request.log.info(`Route ${method}:${url} not found`);
+  }
 }
 
 export async function buildApp(config: Config, db: Db): Promise<BuiltApp> {
@@ -35,9 +49,35 @@ export async function buildApp(config: Config, db: Db): Promise<BuiltApp> {
               'req.headers.cookie',
               'res.headers["set-cookie"]',
             ],
+            serializers: {
+              req(request: { method?: string; url?: string }) {
+                return { method: request.method, url: safeLogUrl(request.url) };
+              },
+            },
           },
+    logController: new KyooLogController({ disableRequestLogging: config.nodeEnv === 'test' }),
     bodyLimit: 25 * 1024 * 1024,
     trustProxy: false,
+  });
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.url.startsWith('/api/') || request.url.startsWith('/v1/')) {
+      // Dashboard API responses can contain one-time secrets (client keys, invite links),
+      // and /v1 responses may contain sensitive model output.
+      reply.header('cache-control', 'no-store');
+    }
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    reply.header(
+      'content-security-policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    if (config.cookieSecure) {
+      reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+    }
+    return payload;
   });
 
   const hasDashboard = fs.existsSync(path.join(config.staticDir, 'index.html'));

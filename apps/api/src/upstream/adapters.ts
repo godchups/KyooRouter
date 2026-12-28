@@ -77,33 +77,50 @@ function requestIdFromHeaders(headers: Headers): string | undefined {
   );
 }
 
+async function readBodyLimited(res: any, maxBytes = 64 * 1024): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remaining = maxBytes - total;
+      const slice = value.length > remaining ? value.subarray(0, remaining) : value;
+      chunks.push(slice);
+      total += slice.length;
+      if (slice.length < value.length) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 async function readUpstreamError(res: any, apiKey: string): Promise<UpstreamHttpError> {
   const status = res.status as number;
   const headers = res.headers as Headers;
   let text = '';
   try {
-    text = await res.text();
+    text = await readBodyLimited(res);
   } catch {
     text = '';
   }
   const json = parseJson(text);
-  const rawMessage =
-    json?.error?.message ||
-    json?.message ||
-    (typeof json?.error === 'string' ? json.error : '') ||
-    text ||
-    `upstream returned HTTP ${status}`;
   const rawCode = json?.error?.code ?? json?.error?.status ?? json?.error?.type ?? `http_${status}`;
   const code = sanitizeUpstreamText(String(rawCode), apiKey).replace(/\s+/g, '_').slice(0, 80) || `http_${status}`;
   const retryAfterSeconds = parseRetryAfter(headers.get('retry-after'));
+  // Upstream error bodies can echo user prompts or other sensitive request data.
+  // Keep only the status and a normalized error code; never persist or return the body.
   return new UpstreamHttpError({
     status,
     code,
-    message: `upstream error (${status}): ${sanitizeUpstreamText(String(rawMessage), apiKey)}`,
+    message: `upstream error (${status})`,
     retryAfterSeconds,
     upstreamRequestId: requestIdFromHeaders(headers),
     providerType: status === 429 ? 'rate_limit_error' : status >= 500 ? 'server_error' : 'invalid_request_error',
-    bodyMessage: sanitizeUpstreamText(String(rawMessage), apiKey),
   });
 }
 
@@ -383,8 +400,8 @@ async function* openAIStream(
         emittedError = true;
         yield {
           type: 'error',
-          code: String(chunk.error.code ?? chunk.error.type ?? 'upstream_error'),
-          message: sanitizeUpstreamText(String(chunk.error.message ?? 'upstream stream error'), ''),
+          code: String(chunk.error.code ?? chunk.error.type ?? 'upstream_error').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80),
+          message: 'upstream stream error',
         };
         break;
       }
@@ -708,8 +725,8 @@ async function* anthropicStream(
         errored = true;
         yield {
           type: 'error',
-          code: String(data.error?.type ?? 'upstream_error'),
-          message: sanitizeUpstreamText(String(data.error?.message ?? 'Anthropic stream error'), ''),
+          code: String(data.error?.type ?? 'upstream_error').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80),
+          message: 'Anthropic stream error',
         };
         break;
       }
@@ -915,6 +932,14 @@ async function* geminiStream(
       if (!sseEvent.data || sseEvent.data === '[DONE]') continue;
       const chunk = parseJson(sseEvent.data);
       if (!chunk) throw new Error('Gemini upstream returned invalid JSON in SSE data');
+      if (chunk.error) {
+        yield {
+          type: 'error',
+          code: String(chunk.error.status ?? chunk.error.code ?? 'upstream_error').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80),
+          message: 'Gemini stream error',
+        };
+        return;
+      }
       const chunkUsage = usageFromGemini(chunk.usageMetadata);
       if (chunkUsage) usage = chunkUsage;
       const candidate = chunk.candidates?.[0];

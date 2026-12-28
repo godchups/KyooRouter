@@ -1,6 +1,6 @@
 # KyooRouter
 
-**Release: v0.1.0** · [Changelog](CHANGELOG.md) · [Release checklist](docs/release-checklist.md)
+**Release: v0.1.0** · [Changelog](CHANGELOG.md) · [Release checklist](docs/release-checklist.md) · [Security audit](docs/security-audit.md)
 
 Self-hosted AI gateway that puts many LLM providers behind one OpenAI/Anthropic-compatible API, with an admin dashboard for upstreams, routing, keys, quotas, logs, cache, and a playground.
 
@@ -272,8 +272,9 @@ Additional behavior:
 - **Sessions/invitations**: random 256-bit tokens; only SHA-256 token hashes are stored. Session cookie is `HttpOnly; SameSite=Strict` (+ `Secure` when `COOKIE_SECURE=true`). Invitations are single-use and expire after 7 days.
 - **CSRF**: SameSite=Strict cookies plus an Origin/Host check on mutating `/api/*` requests when an Origin header is present.
 - **SSRF**: custom base URLs must be http(s), without credentials. DNS results are validated to be public unicast only; blocked ranges include private, loopback, link-local, metadata (`169.254.169.254`), CGNAT, multicast, ULA, unspecified, and IPv4-mapped private addresses. Connections are pinned to the validated IP with a custom undici lookup, redirects are disabled, and `https` is enforced unless `ALLOW_INSECURE_UPSTREAM_HTTP=true`. Official OpenAI/Anthropic/Gemini base URLs are fixed and cannot be overridden from the dashboard.
-- **Logging hygiene**: Fastify redacts `authorization`, `x-api-key`, `cookie`, and `set-cookie`; request bodies are never logged. Upstream error messages are sanitized (API key and common key formats replaced with `[REDACTED]`) before storage or display.
-- **Validation**: strict allowlists for request fields and types; body limit 25 MB; dashboard login failure rate limiting.
+- **Logging hygiene**: Fastify redacts `authorization`, `x-api-key`, `cookie`, and `set-cookie`; request bodies are never logged and access-log URLs are stripped of query strings. Invitation links put the token in the URL fragment (`/invite#token=...`), so it is not sent in an HTTP request line or referrer. Upstream error bodies are never stored or returned; only `upstream error (<status>)` and a normalized code are kept, and bodies are read with a 64 KB limit.
+- **Browser hardening**: `Cache-Control: no-store` on `/api/*` and `/v1/*`; CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and HSTS when `COOKIE_SECURE=true`. Mutating `/api/*` requests with a cross-origin `Origin` are rejected.
+- **Validation**: strict allowlists for request fields and types; body limit 25 MB; dashboard login failure rate limiting with equalized unknown-email verification. The full audit is in [`docs/security-audit.md`](docs/security-audit.md).
 
 ## Database
 
@@ -303,7 +304,7 @@ TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/postgres' \
   npm run test:all -w @kyoorouter/api
 ```
 
-When `TEST_DATABASE_URL` is set, `createHarness` creates a uniquely named database for each test file, applies the PostgreSQL migrations, runs the same tests, and drops the database afterwards. The release verification ran all 70 tests with the integration files against PostgreSQL 16.16, as well as on SQLite.
+When `TEST_DATABASE_URL` is set, `createHarness` creates a uniquely named database for each test file, applies the PostgreSQL migrations, runs the same tests, and drops the database afterwards. The current suite is 13 test files / 80 tests; it passes both on SQLite and with all integration harnesses running against PostgreSQL 16.16.
 
 The test suite covers:
 
@@ -321,7 +322,8 @@ The test suite covers:
 ## Known limitations and verification notes
 
 - **Live provider APIs were not called** during development because no provider credentials were provided. Adapters follow the official docs listed in `docs/provider-notes.md` and are tested against a wire-format mock upstream plus the official OpenAI/Anthropic SDKs pointed at the router. Run the live smoke script with your own keys to verify a specific provider/model.
-- **PostgreSQL and Docker Compose** were verified after their installation in the release environment: the PostgreSQL integration run passed (11 files / 70 tests, with integration harnesses on PostgreSQL 16.16), and `docker compose up --build -d` ran the app against the bundled PostgreSQL service. The default local test run still uses SQLite, so both dialects are covered.
+- **PostgreSQL and Docker Compose** were verified after their installation in the release environment: the PostgreSQL integration run passed (13 files / 80 tests, with integration harnesses on PostgreSQL 16.16), and `docker compose up --build -d` ran the app against the bundled PostgreSQL service. The default local test run still uses SQLite, so both dialects are covered.
+- **Security audit (2026-12-28)**: see [`docs/security-audit.md`](docs/security-audit.md) for findings, fixes, evidence, and residual risks. No Critical/High issue remained open; one Medium trust-model limitation (member self-service) is documented.
 - The dashboard is built and served successfully, and all dashboard APIs are covered by integration tests; browser automation (Playwright) was not part of this run.
 - No email sender is included: invitations return a one-time link that an admin copies manually.
 - Redis is not required and is not on the critical path; all coordination state is in the database.

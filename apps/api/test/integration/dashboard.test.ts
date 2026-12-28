@@ -42,6 +42,18 @@ describe('dashboard static serving', () => {
     expect(v1NotFound.body).toEqual({ type: 'error', error: { type: 'authentication_error', message: 'invalid or missing API key' } });
   });
 
+  it('sets baseline browser security headers', async () => {
+    const root = await fetch(`${h.baseUrl}/`, { headers: { accept: 'text/html' } });
+    expect(root.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(root.headers.get('x-frame-options')).toBe('DENY');
+    expect(root.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(root.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(root.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const apiRes = await h.api('GET', '/api/auth/status');
+    expect(apiRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(apiRes.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('exposes liveness and readiness endpoints', async () => {
     const health = await h.api('GET', '/healthz');
     expect(health.status).toBe(200);
